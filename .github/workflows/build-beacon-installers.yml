@@ -58,8 +58,9 @@ jobs:
           '{"server_url":"${{ inputs.server_url }}","token":"__MINTED_BY_CARRIER__"}' | Set-Content -Path msi-builder/src/enrollment-bootstrap.json -Encoding ascii
           copy output/beacon-agent.exe msi-builder/src/beacon-agent.exe
           copy build/windows/guide.pdf msi-builder/src/guide.pdf
-          candle.exe -nologo -arch x64 -dServerUrl="${{ inputs.server_url }}" -dToken="__MINTED_BY_CARRIER__" -out out/Beacon.wixobj msi-builder/src/Product.beacon.wxs
-          light.exe -nologo -ext WixUtilExtension -out out/BeaconAgent-generic.msi out/Beacon.wixobj
+          Get-ChildItem msi-builder/src
+          candle.exe -nologo -arch x64 -dServerUrl="${{ inputs.server_url }}" -dToken="__MINTED_BY_CARRIER__" -b msi-builder/src -out out/Beacon.wixobj msi-builder/src/Product.beacon.wxs
+          light.exe -nologo -ext WixUtilExtension -b msi-builder/src -out out/BeaconAgent-generic.msi out/Beacon.wixobj
 
       - name: Upload installers
         uses: actions/upload-artifact@v4
