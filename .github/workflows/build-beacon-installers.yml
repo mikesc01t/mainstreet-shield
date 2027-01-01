@@ -71,6 +71,6 @@ jobs:
         with:
           name: beacon-installers
           path: |
-            out/beacon-agent.exe
-            out/BeaconAgent-Setup-generic.exe
-            out/BeaconAgent-generic.msi
+            tools/beacon-installer/out/beacon-agent.exe
+            tools/beacon-installer/out/BeaconAgent-Setup-generic.exe
+            tools/beacon-installer/out/BeaconAgent-generic.msi
