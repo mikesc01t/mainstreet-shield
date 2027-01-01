@@ -43,7 +43,11 @@ jobs:
           choco install innosetup -y
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           # Generic: no real token baked in. Per-customer VBS writes bootstrap.json.
-          & $iscc /DServerUrl="${{ inputs.server_url }}" /DToken="__MINTED_BY_CARRIER__" build/windows/BeaconSetup.iss
+          Push-Location build/windows
+          & $iscc /DServerUrl="${{ inputs.server_url }}" /DToken="__MINTED_BY_CARRIER__" BeaconSetup.iss
+          $code=$LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "ISCC failed with exit code $code" }
           New-Item -ItemType Directory -Force -Path out | Out-Null
           copy build/windows/Output\BeaconAgent-Setup.exe out\BeaconAgent-Setup-generic.exe
 
