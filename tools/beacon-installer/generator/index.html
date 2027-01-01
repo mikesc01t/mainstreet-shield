@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Beacon Installer Generator</title>
+  <style>
+    :root{--bg:#0b0f14;--card:#121821;--muted:#8aa0b6;--text:#e8f0f7;--accent:#4fd1a5;--line:#223041}
+    *{box-sizing:border-box} body{margin:0;font:15px/1.5 ui-sans-serif,system-ui;background:var(--bg);color:var(--text)}
+    .wrap{max-width:860px;margin:32px auto;padding:0 16px}
+    h1{font-size:22px;margin:0 0 4px} .sub{color:var(--muted);margin:0 0 20px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+    label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+    input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0e141c;color:var(--text)}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+    button{background:var(--accent);color:#062016;border:0;padding:10px 16px;border-radius:8px;font-weight:700;cursor:pointer}
+    button.sec{background:transparent;color:var(--text);border:1px solid var(--line)}
+    pre{white-space:pre-wrap;word-break:break-word;background:#0a1018;border:1px solid var(--line);padding:12px;border-radius:8px;max-height:260px;overflow:auto;font-size:12px;color:#b9cad8}
+    .note{font-size:12px;color:var(--muted);margin-top:8px}
+    @media(max-width:700px){.row{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Beacon Installer Generator</h1>
+  <p class="sub">Generates a per-customer VBS/PS1 carrier (no compile, no server). Token is baked in; the agent enrolls once then keeps its own credential.</p>
+
+  <div class="card">
+    <div class="row">
+      <div><label>Installer name (rename)</label><input id="name" value="BeaconAgent" /></div>
+      <div><label>Beacon server URL</label><input id="server" value="https://beacon-rmm.myrate619.workers.dev" /></div>
+    </div>
+    <label>Enrollment token (from Beacon dashboard → Company → Enrollment tokens)</label>
+    <input id="token" placeholder="paste enrollment token" />
+    <div class="row">
+      <div><label>Agent EXE public URL (https)</label><input id="agentUrl" placeholder="https://.../beacon-agent.exe" /></div>
+      <div><label>Guide PDF public URL (https)</label><input id="pdfUrl" placeholder="https://.../guide.pdf" /></div>
+    </div>
+    <div class="btns">
+      <button onclick="dl('vbs')">Download .vbs</button>
+      <button class="sec" onclick="dl('ps1')">Download .ps1</button>
+      <button class="sec" onclick="preview()">Preview</button>
+    </div>
+    <p class="note">Flow: downloads agent+PDF → writes <code>%ProgramData%\Beacon\enrollment-bootstrap.json</code> → runs silent service install → opens PDF. No token on the command line. Generic EXE/MSI are built once (GitHub Actions); this generates the per-customer carrier.</p>
+  </div>
+
+  <div class="card">
+    <label>Preview</label>
+    <pre id="out">Fill the form and click Preview.</pre>
+  </div>
+</div>
+<script>
+function v(name, def){ return (document.getElementById(name).value || def || '').trim(); }
+function vbsStr(s){ return '"' + String(s).replace(/"/g,'""') + '"'; }
+function build(){
+  const name = v('name','BeaconAgent').replace(/[^A-Za-z0-9 _.-]/g,'_') || 'BeaconAgent';
+  const server = v('server','https://beacon-rmm.myrate619.workers.dev');
+  const token = v('token','');
+  const agentUrl = v('agentUrl','');
+  const pdfUrl = v('pdfUrl','');
+  if(!token) throw new Error('Enrollment token is required');
+  if(!agentUrl) throw new Error('Agent EXE URL is required');
+  if(!pdfUrl) throw new Error('Guide PDF URL is required');
+  const bootstrap = JSON.stringify({server_url: server, token: token});
+  const vbs = `' Beacon unattended installer carrier — generated, do not hand-edit.
+' Baked values: server=${server} name=${name}
+Option Explicit
+
+Dim sUrl, sTmp, sExe, sPDF
+Dim oHTTP, oStream, oFSO, oShell
+
+sUrl = ${vbsStr(agentUrl)}
+
+Set oShell = CreateObject("WScript.Shell")
+sTmp = oShell.ExpandEnvironmentStrings("%TEMP%")
+sExe = sTmp & "\\${name}-agent.exe"
+sPDF = sTmp & "\\${name}-guide.pdf"
+
+' Download agent
+Set oHTTP = CreateObject("WinHttp.WinHttpRequest.5.1")
+oHTTP.Open "GET", sUrl, False
+oHTTP.Send
+Set oStream = CreateObject("ADODB.Stream")
+oStream.Type = 1 : oStream.Open
+oStream.Write oHTTP.ResponseBody
+oStream.SaveToFile sExe, 2
+oStream.Close : Set oStream = Nothing : Set oHTTP = Nothing
+
+' Download guide PDF
+Set oHTTP = CreateObject("WinHttp.WinHttpRequest.5.1")
+oHTTP.Open "GET", ${vbsStr(pdfUrl)}, False
+oHTTP.Send
+Set oStream = CreateObject("ADODB.Stream")
+oStream.Type = 1 : oStream.Open
+oStream.Write oHTTP.ResponseBody
+oStream.SaveToFile sPDF, 2
+oStream.Close : Set oStream = Nothing : Set oHTTP = Nothing
+
+' Write enrollment bootstrap (token never on command line)
+Dim sDir : sDir = oShell.ExpandEnvironmentStrings("%ProgramData%") & "\\Beacon"
+Set oFSO = CreateObject("Scripting.FileSystemObject")
+If Not oFSO.FolderExists(sDir) Then oFSO.CreateFolder(sDir)
+Dim f : Set f = oFSO.CreateTextFile(sDir & "\\enrollment-bootstrap.json", True)
+f.Write "${bootstrap.replace(/"/g,'""')}"
+f.Close
+
+' Install as Windows service (UAC prompt) — token read from bootstrap file
+oShell.Run """" & sExe & """ install --server-url ""${server}""", 0, True
+
+' Open guide PDF after install
+If oFSO.FileExists(sPDF) Then oShell.Run "explorer.exe """ & sPDF & """", 1, False
+
+' Cleanup agent exe
+On Error Resume Next
+If oFSO.FileExists(sExe) Then oFSO.DeleteFile sExe, True
+On Error GoTo 0
+
+Set oFSO = Nothing
+Set oShell = Nothing
+`;
+  const ps1 = `# Beacon unattended installer carrier — generated, do not hand-edit.
+$ErrorActionPreference = 'Stop'
+$exe = Join-Path $env:TEMP '${name}-agent.exe'
+$pdf = Join-Path $env:TEMP '${name}-guide.pdf'
+Invoke-WebRequest -Uri '${agentUrl}' -OutFile $exe -UseBasicParsing
+Invoke-WebRequest -Uri '${pdfUrl}' -OutFile $pdf -UseBasicParsing
+$dir = Join-Path $env:ProgramData 'Beacon'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+@'
+${bootstrap}
+'@ | Set-Content -Path (Join-Path $dir 'enrollment-bootstrap.json') -Encoding ascii
+Start-Process -FilePath $exe -ArgumentList 'install --server-url "${server}"' -Verb RunAs -Wait -WindowStyle Hidden
+if (Test-Path $pdf) { Start-Process explorer.exe $pdf }
+Remove-Item $exe -Force -ErrorAction SilentlyContinue
+`;
+  return {name, vbs, ps1};
+}
+function preview(){ try{ document.getElementById('out').textContent = build().vbs; } catch(e){ document.getElementById('out').textContent = 'Error: '+e.message; } }
+function dl(kind){ try{
+  const b = build(); const blob = new Blob([b[kind]], {type:'text/plain'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = b.name + '-installer.' + kind; a.click(); URL.revokeObjectURL(a.href);
+  document.getElementById('out').textContent = b[kind];
+} catch(e){ document.getElementById('out').textContent = 'Error: '+e.message; } }
+</script>
+</body>
+</html>
