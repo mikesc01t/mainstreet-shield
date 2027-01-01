@@ -16,6 +16,7 @@ jobs:
 
       - name: Prepare agent binary
         shell: pwsh
+        working-directory: tools/beacon-installer
         run: |
           # Uses the prebuilt FIXED agent in output/beacon-agent.exe (includes
           # bootstrap-only install fallback). Do NOT rebuild from upstream beacon
@@ -28,6 +29,7 @@ jobs:
 
       - name: Add placeholder guide.pdf
         shell: pwsh
+        working-directory: tools/beacon-installer
         run: |
           if (!(Test-Path build/windows/guide.pdf)) {
             Set-Content -Path build/windows/guide.pdf -Value "%PDF-1.4`n1 0 obj<<>>endobj`ntrailer<<>>`n%%EOF" -NoNewline
@@ -36,6 +38,7 @@ jobs:
 
       - name: Build EXE installer (Inno Setup)
         shell: pwsh
+        working-directory: tools/beacon-installer
         run: |
           choco install innosetup -y
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -46,6 +49,7 @@ jobs:
 
       - name: Build MSI (WiX v3)
         shell: pwsh
+        working-directory: tools/beacon-installer
         run: |
           choco install wixtoolset -y
           $wix = (Get-ChildItem "C:\Program Files (x86)" -Filter "WiX Toolset*" -Directory | Select-Object -First 1).FullName
