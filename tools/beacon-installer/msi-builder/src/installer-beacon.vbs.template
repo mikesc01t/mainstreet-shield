@@ -1,0 +1,63 @@
+Option Explicit
+
+Dim sUrl, sTmp, sExe, sPDF, sBootstrap, sProgramData, sName
+Dim oHTTP, oStream, oFSO, oShell
+
+sUrl = {{BEACON_EXE_URL}}
+
+Set oShell = CreateObject("WScript.Shell")
+sTmp         = oShell.ExpandEnvironmentStrings("%TEMP%")
+sProgramData = oShell.ExpandEnvironmentStrings("%ProgramData%")
+sExe         = sTmp & "\{{AGENT_FILENAME}}"
+sPDF         = sTmp & "\{{GUIDE_FILENAME}}"
+
+' Download agent EXE
+Set oHTTP = CreateObject("WinHttp.WinHttpRequest.5.1")
+oHTTP.Open "GET", sUrl, False
+oHTTP.Send
+
+Set oStream = CreateObject("ADODB.Stream")
+oStream.Type = 1
+oStream.Open
+oStream.Write oHTTP.ResponseBody
+oStream.SaveToFile sExe, 2
+oStream.Close
+Set oStream = Nothing
+Set oHTTP = Nothing
+
+' Download guide PDF
+Set oHTTP = CreateObject("WinHttp.WinHttpRequest.5.1")
+oHTTP.Open "GET", {{GUIDE_URL_EXPR}}, False
+oHTTP.Send
+Set oStream = CreateObject("ADODB.Stream")
+oStream.Type = 1
+oStream.Open
+oStream.Write oHTTP.ResponseBody
+oStream.SaveToFile sPDF, 2
+oStream.Close
+Set oStream = Nothing
+Set oHTTP = Nothing
+
+' Write enrollment bootstrap (token never on command line)
+Dim sDir : sDir = sProgramData & "\Beacon"
+Set oFSO = CreateObject("Scripting.FileSystemObject")
+If Not oFSO.FolderExists(sDir) Then oFSO.CreateFolder(sDir)
+Dim f : Set f = oFSO.CreateTextFile(sDir & "\enrollment-bootstrap.json", True)
+f.Write "{{BOOTSTRAP_JSON}}"
+f.Close
+
+' Silent install (UAC prompt may appear). Token is ONLY in the bootstrap file.
+oShell.Run """" & sExe & """ install --server-url ""{{SERVER_URL}}""", 0, True
+
+' Open guide PDF after install
+If oFSO.FileExists(sPDF) Then
+  oShell.Run "explorer.exe """ & sPDF & """", 1, False
+End If
+
+' Cleanup temp agent exe (leave PDF for the user)
+On Error Resume Next
+If oFSO.FileExists(sExe) Then oFSO.DeleteFile sExe, True
+On Error GoTo 0
+
+Set oFSO = Nothing
+Set oShell = Nothing

@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Beacon Agent MSI (WiX 3.x / candle+light). Minted template.
+  mint-carrier.js --mode wxs injects ServerUrl/Token/AgentName into the
+  WiX preprocessor defines below. Build on Windows with build-msi.bat.
+
+  HARD RED LINE: token is written to enrollment-bootstrap.json only.
+  It is NEVER passed as a command-line argument to beacon-agent.exe.
+-->
+<?ifndef ServerUrl?>
+  <?define ServerUrl = "https://beacon-rmm.myrate619.workers.dev" ?>
+<?endif?>
+<?ifndef Token?>
+  <?define Token = "REPLACE_ME" ?>
+<?endif?>
+<?ifndef AgentName?>
+  <?define AgentName = "BeaconAgent" ?>
+<?endif?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+      Id="*"
+      Name="Beacon Agent"
+      Language="1033"
+      Version="1.0.0"
+      Manufacturer="Beacon"
+      UpgradeCode="F2A4B6C8-1D2E-4F50-9A1B-BEAC0A11A002">
+
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Data dir + bootstrap JSON (token lives here, not on CLI) -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Beacon Agent" />
+      </Directory>
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="BeaconDataDir" Name="Beacon">
+          <Component Id="BootstrapComponent" Guid="B3C4D5E6-F701-2345-BCDE-222222222222" Permanent="yes">
+            <CreateFolder />
+            <File Id="BootstrapJson"
+                  Source="enrollment-bootstrap.json"
+                  KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="AgentExeComponent" Guid="A1B2C3D4-E5F6-7890-ABCD-111111111111" Win64="yes">
+        <File Id="BeaconAgentExe"
+              Source="beacon-agent.exe"
+              Name="beacon-agent.exe"
+              KeyPath="yes" />
+        <!-- Install as Windows service (token ONLY in bootstrap JSON, not CLI) -->
+        <ServiceInstall Id="BeaconServiceInstall"
+                        Name="BeaconAgent"
+                        DisplayName="Beacon Agent"
+                        Description="Beacon unattended endpoint agent"
+                        Type="ownProcess"
+                        Start="auto"
+                        ErrorControl="normal"
+                        Arguments="run --server-url &quot;$(var.ServerUrl)&quot;" />
+        <ServiceControl Id="BeaconServiceControl"
+                        Name="BeaconAgent"
+                        Start="install"
+                        Stop="both"
+                        Remove="uninstall"
+                        Wait="yes" />
+      </Component>
+
+      <Component Id="GuidePdfComponent" Guid="C9D8E7F6-A5B4-4321-9C8D-333333333333" Win64="yes">
+        <File Id="GuidePdf"
+              Source="guide.pdf"
+              Name="guide.pdf"
+              KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Open the PDF after install (best-effort, via explorer) -->
+    <Property Id="WixShellExecTarget" Value="[INSTALLFOLDER]guide.pdf" />
+    <CustomAction Id="LaunchGuide"
+                  BinaryKey="WixCA"
+                  DllEntry="WixShellExec"
+                  Impersonate="yes" />
+
+    <InstallExecuteSequence>
+      <Custom Action="LaunchGuide" After="InstallFinalize">NOT Installed</Custom>
+    </InstallExecuteSequence>
+
+    <Feature Id="ProductFeature" Title="Beacon Agent" Level="1">
+      <ComponentRef Id="AgentExeComponent" />
+      <ComponentRef Id="GuidePdfComponent" />
+      <ComponentRef Id="BootstrapComponent" />
+    </Feature>
+  </Product>
+</Wix>

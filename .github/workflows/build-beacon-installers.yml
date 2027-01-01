@@ -1,0 +1,67 @@
+name: Build Beacon installers (generic, once)
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Default Beacon worker URL"
+        required: true
+        default: "https://beacon-rmm.myrate619.workers.dev"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare agent binary
+        shell: pwsh
+        working-directory: tools/beacon-installer
+        run: |
+          # Uses the prebuilt FIXED agent in output/beacon-agent.exe (includes
+          # bootstrap-only install fallback). Do NOT rebuild from upstream beacon
+          # main unless that patch is merged upstream.
+          if (!(Test-Path output/beacon-agent.exe)) { throw "output/beacon-agent.exe missing - commit the fixed binary or add build step" }
+          New-Item -ItemType Directory -Force -Path build/windows | Out-Null
+          New-Item -ItemType Directory -Force -Path msi-builder/src | Out-Null
+          copy output/beacon-agent.exe build/windows/beacon-agent.exe
+          copy output/beacon-agent.exe msi-builder/src/beacon-agent.exe
+
+      - name: Add placeholder guide.pdf
+        shell: pwsh
+        working-directory: tools/beacon-installer
+        run: |
+          if (!(Test-Path build/windows/guide.pdf)) {
+            Set-Content -Path build/windows/guide.pdf -Value "%PDF-1.4`n1 0 obj<<>>endobj`ntrailer<<>>`n%%EOF" -NoNewline
+          }
+          copy build/windows/guide.pdf msi-builder/src/guide.pdf
+
+      - name: Build EXE installer (Inno Setup)
+        shell: pwsh
+        working-directory: tools/beacon-installer
+        run: |
+          choco install innosetup -y
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          # Generic: no real token baked in. Per-customer VBS writes bootstrap.json.
+          & $iscc /DServerUrl="${{ inputs.server_url }}" /DToken="__MINTED_BY_CARRIER__" build/windows/BeaconSetup.iss
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          copy build/windows/Output\BeaconAgent-Setup.exe out\BeaconAgent-Setup-generic.exe
+
+      - name: Build MSI (WiX v3)
+        shell: pwsh
+        working-directory: tools/beacon-installer
+        run: |
+          choco install wixtoolset -y
+          $wix = (Get-ChildItem "C:\Program Files (x86)" -Filter "WiX Toolset*" -Directory | Select-Object -First 1).FullName
+          $env:PATH += ";$wix\bin"
+          candle.exe -nologo -arch x64 -dServerUrl="${{ inputs.server_url }}" -dToken="__MINTED_BY_CARRIER__" -out out/Beacon.wixobj msi-builder/src/Product.beacon.wxs
+          light.exe -nologo -ext WixUtilExtension -out out/BeaconAgent-generic.msi out/Beacon.wixobj
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: beacon-installers
+          path: |
+            tools/beacon-installer/out/beacon-agent.exe
+            tools/beacon-installer/out/BeaconAgent-Setup-generic.exe
+            tools/beacon-installer/out/BeaconAgent-generic.msi
