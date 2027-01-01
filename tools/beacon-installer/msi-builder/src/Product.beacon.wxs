@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Beacon Agent MSI (WiX 3.x / candle+light). Minted template.
-  mint-carrier.js --mode wxs injects ServerUrl/Token/AgentName into the
+  mint-carrier.js (mode wxs) injects ServerUrl/Token/AgentName into the
   WiX preprocessor defines below. Build on Windows with build-msi.bat.
 
   HARD RED LINE: token is written to enrollment-bootstrap.json only.

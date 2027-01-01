@@ -42,18 +42,8 @@ jobs:
         run: |
           choco install innosetup -y
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          Write-Host "=== build/windows contents ==="
-          Get-ChildItem -Force build/windows
-          if (!(Test-Path build/windows/beacon-agent.exe)) { throw "missing build/windows/beacon-agent.exe" }
-          if (!(Test-Path build/windows/guide.pdf)) { throw "missing build/windows/guide.pdf" }
           # Generic: no real token baked in. Per-customer VBS writes bootstrap.json.
-          Push-Location build/windows
-          & $iscc "/DServerUrl=${{ inputs.server_url }}" "/DToken=__MINTED_BY_CARRIER__" "BeaconSetup.iss"
-          $code=$LASTEXITCODE
-          Pop-Location
-          Write-Host "=== after iscc, exit=$code ==="
-          if (Test-Path build/windows/Output) { Get-ChildItem -Force build/windows/Output }
-          if ($code -ne 0) { throw "ISCC failed with exit code $code" }
+          & $iscc /DServerUrl="${{ inputs.server_url }}" /DToken="__MINTED_BY_CARRIER__" build/windows/BeaconSetup.iss
           New-Item -ItemType Directory -Force -Path out | Out-Null
           copy build/windows/Output\BeaconAgent-Setup.exe out\BeaconAgent-Setup-generic.exe
 
@@ -64,6 +54,8 @@ jobs:
           choco install wixtoolset -y
           $wix = (Get-ChildItem "C:\Program Files (x86)" -Filter "WiX Toolset*" -Directory | Select-Object -First 1).FullName
           $env:PATH += ";$wix\bin"
+          # generic bootstrap placeholder (real token is minted per-customer)
+          '{"server_url":"${{ inputs.server_url }}","token":"__MINTED_BY_CARRIER__"}' | Set-Content -Path msi-builder/src/enrollment-bootstrap.json -Encoding ascii
           candle.exe -nologo -arch x64 -dServerUrl="${{ inputs.server_url }}" -dToken="__MINTED_BY_CARRIER__" -out out/Beacon.wixobj msi-builder/src/Product.beacon.wxs
           light.exe -nologo -ext WixUtilExtension -out out/BeaconAgent-generic.msi out/Beacon.wixobj
 
