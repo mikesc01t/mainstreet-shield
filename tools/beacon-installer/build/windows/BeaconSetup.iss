@@ -50,9 +50,9 @@ begin
     case S[I] of
       '"':  Result := Result + '\"';
       '\':  Result := Result + '\\';
-      #13:  Result := Result + '\r';
-      #10:  Result := Result + '\n';
-      #9:  Result := Result + '\t';
+      Chr(13):  Result := Result + '\r';
+      Chr(10):  Result := Result + '\n';
+      Chr(9):   Result := Result + '\t';
     else
       Result := Result + S[I];
     end;
